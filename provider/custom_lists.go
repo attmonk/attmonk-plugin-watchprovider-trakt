@@ -49,9 +49,6 @@ type resolvedCustomList struct {
 func (r resolvedCustomList) url() string {
 	return fmt.Sprintf("https://trakt.tv/lists/%d", r.list.IDs.Trakt)
 }
-func (r resolvedCustomList) path() string {
-	return fmt.Sprintf("/users/%s/lists/%d", url.PathEscape(r.owner), r.list.IDs.Trakt)
-}
 
 // inventory completes both authenticated inventories before returning anything.
 // Owned membership wins when the same list also appears among liked lists.
@@ -141,28 +138,28 @@ type customListAddress struct {
 func parseCustomListURL(raw string) (customListAddress, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Opaque != "" {
-		return customListAddress{}, fmt.Errorf("Use a Trakt HTTPS list address")
+		return customListAddress{}, fmt.Errorf("use a Trakt HTTPS list address")
 	}
 	switch strings.ToLower(u.Hostname()) {
 	case "trakt.tv", "www.trakt.tv", "app.trakt.tv":
 	default:
-		return customListAddress{}, fmt.Errorf("Use a Trakt list address")
+		return customListAddress{}, fmt.Errorf("use a Trakt list address")
 	}
 	if strings.Contains(u.EscapedPath(), "%") {
-		return customListAddress{}, fmt.Errorf("Encoded list paths are not supported")
+		return customListAddress{}, fmt.Errorf("encoded list paths are not supported")
 	}
 	parts := strings.Split(strings.TrimSuffix(u.Path, "/"), "/")
 	if len(parts) == 3 && parts[1] == "lists" {
 		id, err := strconv.Atoi(parts[2])
 		if err != nil || id <= 0 || strconv.Itoa(id) != parts[2] {
-			return customListAddress{}, fmt.Errorf("Use a positive numeric Trakt list ID")
+			return customListAddress{}, fmt.Errorf("use a positive numeric Trakt list ID")
 		}
 		return customListAddress{id: id}, nil
 	}
 	if len(parts) == 5 && parts[1] == "users" && parts[3] == "lists" && listPathSegment.MatchString(parts[2]) && listPathSegment.MatchString(parts[4]) {
 		return customListAddress{owner: parts[2], slug: parts[4]}, nil
 	}
-	return customListAddress{}, fmt.Errorf("Use a Trakt personal-list address")
+	return customListAddress{}, fmt.Errorf("use a Trakt personal-list address")
 }
 
 func listAccessFault(status int, fault *pluginv1.WatchSyncFault) *pluginv1.WatchSyncFault {
@@ -351,7 +348,7 @@ func (s *customListService) ListCustomListItems(ctx context.Context, req *plugin
 		response.Items = append(response.Items, &pluginv1.WatchSyncCustomListItem{Media: media, Rank: int32(min(max(item.Rank, 0), 1<<31-1))})
 		page.Emitted++
 	}
-	if !(page.Limit > 0 && page.Emitted >= int(page.Limit)) && !lastTraktPage(header, page.Page, len(rows)) {
+	if (page.Limit == 0 || page.Emitted < int(page.Limit)) && !lastTraktPage(header, page.Page, len(rows)) {
 		if page.Page >= traktMaxPages {
 			return fail(temporaryFault("The Trakt list did not end within the page limit"))
 		}

@@ -420,11 +420,11 @@ func TestTerminalScrobbleHonorsCompletionAndConvergesAfterLostHistoryResponse(t 
 					decodeBody(t, r, &payload)
 					progress = payload.Progress
 					w.WriteHeader(201)
-					fmt.Fprint(w, `{}`)
+					writeFixture(t, w, `{}`)
 				case "/users/me/watching":
 					w.WriteHeader(http.StatusNoContent)
 				case "/sync/playback":
-					fmt.Fprintf(w, `[{"id":42,"type":"movie","progress":%g,"movie":{"ids":{"tmdb":603}}},{"id":43,"type":"movie","progress":%g,"movie":{"ids":{"tmdb":999}}}]`, progress, progress)
+					writeFixture(t, w, `[{"id":42,"type":"movie","progress":%g,"movie":{"ids":{"tmdb":603}}},{"id":43,"type":"movie","progress":%g,"movie":{"ids":{"tmdb":999}}}]`, progress, progress)
 				case "/sync/playback/42":
 					deletes++
 					if scenario.failure == "cleanup" && deletes == 1 {

@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -25,14 +24,14 @@ func TestCustomListsDiscoverPrivateOwnedAndLikedAndPageMembers(t *testing.T) {
 		case "/users/me/lists":
 			w.Header().Set("X-Pagination-Page-Count", "2")
 			if page == "1" {
-				fmt.Fprint(w, `[{"name":"Owned private","ids":{"trakt":10},"privacy":"private","item_count":2}]`)
+				writeFixture(t, w, `[{"name":"Owned private","ids":{"trakt":10},"privacy":"private","item_count":2}]`)
 			} else {
-				fmt.Fprint(w, `[{"name":"Owned public","ids":{"trakt":20},"privacy":"public","item_count":0}]`)
+				writeFixture(t, w, `[{"name":"Owned public","ids":{"trakt":20},"privacy":"public","item_count":0}]`)
 			}
 		case "/users/likes/lists":
-			fmt.Fprint(w, `[{"list":null},{"list":{"name":"Also liked","ids":{"trakt":10},"privacy":"private","user":{"ids":{"slug":"me"}}}},{"list":{"name":"Friend's list","ids":{"trakt":30},"privacy":"friends","item_count":4,"user":{"ids":{"slug":"friend"}}}}]`)
+			writeFixture(t, w, `[{"list":null},{"list":{"name":"Also liked","ids":{"trakt":10},"privacy":"private","user":{"ids":{"slug":"me"}}}},{"list":{"name":"Friend's list","ids":{"trakt":30},"privacy":"friends","item_count":4,"user":{"ids":{"slug":"friend"}}}}]`)
 		case "/users/friend/lists/30":
-			fmt.Fprint(w, `{"name":"Friend's list","ids":{"trakt":30},"privacy":"friends","item_count":4,"updated_at":"2026-11-29T12:00:00Z","user":{"ids":{"slug":"friend"}}}`)
+			writeFixture(t, w, `{"name":"Friend's list","ids":{"trakt":30},"privacy":"friends","item_count":4,"updated_at":"2026-11-29T12:00:00Z","user":{"ids":{"slug":"friend"}}}`)
 		case "/users/friend/lists/30/items/movie,show":
 			if r.URL.Query().Get("sort_by") != "rank" {
 				t.Error("list items were not requested in provider rank order")
@@ -41,9 +40,9 @@ func TestCustomListsDiscoverPrivateOwnedAndLikedAndPageMembers(t *testing.T) {
 			w.Header().Set("X-Pagination-Limit", "2")
 			w.Header().Set("X-Pagination-Item-Count", "4")
 			if page == "1" {
-				fmt.Fprint(w, `[{"rank":1,"type":"movie","movie":{"title":"One","ids":{"tmdb":603}}},{"rank":2,"type":"episode","episode":{"ids":{"tvdb":7}}}]`)
+				writeFixture(t, w, `[{"rank":1,"type":"movie","movie":{"title":"One","ids":{"tmdb":603}}},{"rank":2,"type":"episode","episode":{"ids":{"tvdb":7}}}]`)
 			} else {
-				fmt.Fprint(w, `[{"rank":3,"type":"show","show":{"title":"Two","ids":{"tvdb":10}}},{"rank":4,"type":"movie","movie":{"title":"Three","ids":{"tmdb":604}}}]`)
+				writeFixture(t, w, `[{"rank":3,"type":"show","show":{"title":"Two","ids":{"tvdb":10}}},{"rank":4,"type":"movie","movie":{"title":"Three","ids":{"tmdb":604}}}]`)
 			}
 		default:
 			t.Errorf("unexpected list request: %s", r.URL)
