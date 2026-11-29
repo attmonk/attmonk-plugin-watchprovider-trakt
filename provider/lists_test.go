@@ -394,8 +394,12 @@ func TestScrobbleMapsTraktAnswers(t *testing.T) {
 }
 
 func TestTerminalScrobbleHonorsCompletionAndConvergesAfterLostHistoryResponse(t *testing.T) {
-	for _, completed := range []bool{false, true} {
-		t.Run(fmt.Sprint(completed), func(t *testing.T) {
+	for _, scenario := range []struct {
+		completed bool
+		failure   string
+	}{{false, "none"}, {true, "history"}, {true, "cleanup"}} {
+		t.Run(fmt.Sprint(scenario.completed)+"/"+scenario.failure, func(t *testing.T) {
+			completed := scenario.completed
 			history := &fakeHistory{t: t}
 			posts, pauses, deletes := 0, 0, 0
 			var progress float64
@@ -406,6 +410,10 @@ func TestTerminalScrobbleHonorsCompletionAndConvergesAfterLostHistoryResponse(t 
 					w.WriteHeader(500)
 				case "/scrobble/pause":
 					pauses++
+					if pauses > 1 {
+						w.WriteHeader(http.StatusConflict)
+						return
+					}
 					var payload struct {
 						Progress float64 `json:"progress"`
 					}
@@ -413,15 +421,21 @@ func TestTerminalScrobbleHonorsCompletionAndConvergesAfterLostHistoryResponse(t 
 					progress = payload.Progress
 					w.WriteHeader(201)
 					fmt.Fprint(w, `{}`)
+				case "/users/me/watching":
+					w.WriteHeader(http.StatusNoContent)
 				case "/sync/playback":
 					fmt.Fprintf(w, `[{"id":42,"type":"movie","progress":%g,"movie":{"ids":{"tmdb":603}}},{"id":43,"type":"movie","progress":%g,"movie":{"ids":{"tmdb":999}}}]`, progress, progress)
 				case "/sync/playback/42":
 					deletes++
+					if scenario.failure == "cleanup" && deletes == 1 {
+						w.WriteHeader(503)
+						return
+					}
 					w.WriteHeader(204)
 				default:
 					if r.Method == http.MethodPost && r.URL.Path == historyPath {
 						posts++
-						if posts == 1 {
+						if posts == 1 && scenario.failure == "history" {
 							recorder := httptest.NewRecorder()
 							history.ServeHTTP(recorder, r)
 							w.WriteHeader(503) // The play was committed before this failed response.
@@ -454,7 +468,11 @@ func TestTerminalScrobbleHonorsCompletionAndConvergesAfterLostHistoryResponse(t 
 				t.Fatalf("lost history response: %v", first)
 			}
 			second := statuses(t, applyEvents(t, server, event), event)[event.EventId]
-			if second != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE || posts != 1 || len(history.plays) != 1 || deletes != 1 {
+			wantDeletes := 1
+			if scenario.failure == "cleanup" {
+				wantDeletes = 2
+			}
+			if second != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE || posts != 1 || len(history.plays) != 1 || deletes != wantDeletes {
 				t.Fatalf("retry: %v posts=%d plays=%d deletes=%d", second, posts, len(history.plays), deletes)
 			}
 			watched := watchedMovie("history:play-1", "603", at)
@@ -462,6 +480,34 @@ func TestTerminalScrobbleHonorsCompletionAndConvergesAfterLostHistoryResponse(t 
 			statuses(t, applyEvents(t, server, watched, event), watched, event)
 			if posts != 1 || len(history.plays) != 1 {
 				t.Fatal("watched export plus delayed stop duplicated the play")
+			}
+		})
+	}
+}
+
+// A failed pause must not acknowledge a completed play while active watching
+// remains, or when the verification request itself fails.
+func TestTerminalPauseRefusalDoesNotBypassWatchingVerification(t *testing.T) {
+	for _, code := range []int{http.StatusOK, http.StatusServiceUnavailable} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/scrobble/pause":
+					w.WriteHeader(http.StatusConflict)
+				case "/users/me/watching":
+					w.WriteHeader(code)
+				default:
+					t.Errorf("terminal refusal caused mutation: %s", r.URL.Path)
+					w.WriteHeader(500)
+				}
+			}))
+			defer upstream.Close()
+			server, _ := newTestServer(t, upstream)
+			event := watchedMovie("play", "603", time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC))
+			event.Operation = pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_STOP
+			event.Completed = true
+			if got := statuses(t, applyEvents(t, server, event), event)[event.EventId]; got != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_RETRY {
+				t.Fatalf("unverified terminal event: %v", got)
 			}
 		})
 	}

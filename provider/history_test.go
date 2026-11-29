@@ -223,7 +223,9 @@ func TestApplyWatchedCountsPlaysAndIgnoresRepeatedEventIDs(t *testing.T) {
 				second.Media = &pluginv1.WatchSyncMedia{MediaType: pluginv1.WatchSyncMediaType_WATCH_SYNC_MEDIA_TYPE_EPISODE, ExternalIds: map[string]string{"tvdb": "349232"}, SeriesExternalIds: map[string]string{"tvdb": "79126"}, SeasonNumber: 1, EpisodeNumber: 2}
 			}
 			fake.add(remote)
-			response := applyEvents(t, server, first, second, second)
+			repeat := watchedMovie("another-event-for-history-1", "603", minute.Add(30*time.Second))
+			repeat.Media, repeat.ProviderItemKey, repeat.WatchHistoryId = second.Media, second.ProviderItemKey, second.WatchHistoryId
+			response := applyEvents(t, server, first, second, repeat)
 			if response.GetFault() != nil || len(response.GetResults()) != 3 {
 				t.Fatalf("response = %v", response)
 			}

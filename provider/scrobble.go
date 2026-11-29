@@ -39,9 +39,22 @@ func (s *Server) applyScrobble(ctx context.Context, client *apiClient, stopAt ti
 	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_STOP:
 		path = "/scrobble/pause"
 	}
-	_, _, fault := client.do(ctx, http.MethodPost, path, nil, scrobblePayload(event, s.clock()), nil)
+	status, _, fault := client.do(ctx, http.MethodPost, path, nil, scrobblePayload(event, s.clock()), nil)
+	if fault != nil && operation == pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_STOP &&
+		(status == http.StatusNotFound || status == http.StatusConflict || status == http.StatusUnprocessableEntity) {
+		// A replay may find no active scrobble. A refusal alone proves nothing;
+		// only Trakt's explicit no-watching response satisfies this step.
+		watchingStatus, _, watchingFault := client.do(ctx, http.MethodGet, "/users/me/watching", nil, nil, nil)
+		switch {
+		case watchingFault != nil:
+			fault = watchingFault
+		case watchingStatus == http.StatusNoContent:
+			fault = nil
+		default:
+			fault = temporaryFault("Trakt still reports active playback; the terminal event will be retried")
+		}
+	}
 	if fault != nil {
-
 		return group.fail([]int{index}, fault)
 	}
 	if completed {
