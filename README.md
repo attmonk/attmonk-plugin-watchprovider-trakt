@@ -4,7 +4,7 @@ Syncs Silo profiles with their [Trakt](https://trakt.tv) accounts through Silo's
 
 This is the ATTMonk fork of [Silo-Server/silo-plugin-watchprovider-trakt](https://github.com/Silo-Server/silo-plugin-watchprovider-trakt), which Silo archived when it dropped Trakt support. Silo's host refuses the original plugin ID, `silo.watchprovider.trakt`, so this fork uses its own stable plugin identity from the ATTMonk catalog. Silo registers it like any other third-party watch provider.
 
-The plugin builds against `silo-plugin-sdk` v0.35.0 and needs a Silo server whose plugin host supports `silo-plugin-sdk` v0.21 or later, the release that added dropped shows to the contract.
+The plugin builds against `silo-plugin-sdk` v0.36.0 and needs a Silo server whose plugin host supports `silo-plugin-sdk` v0.21 or later, the release that added dropped shows to the contract.
 
 ## Capabilities
 
@@ -16,6 +16,7 @@ The plugin builds against `silo-plugin-sdk` v0.35.0 and needs a Silo server whos
 - Exports unwatched titles. Trakt removes history by title, so this clears every play of the title.
 - Adds and removes favorites and watchlist entries, and sets and clears movie and show ratings. Trakt uses the same 1–10 rating scale as the plugin contract.
 - Syncs dropped shows both ways. Dropping a show on Trakt hides it from Up Next, progress, and the calendar without touching its history, and Trakt undrops a show on its own when it is watched again. The plugin imports Trakt's dropped shows as a complete list, and drops and undrops shows on Trakt in batches. Dropping a show that is already dropped, or undropping one that is not, succeeds without a change. Trakt's dropped list leaves out drops that apps make, Silo's included, so Silo keeps a drop it sent rather than reading the omission as an undrop.
+- Discovers owned and liked Trakt personal lists, including private lists, and imports their movies and shows in provider rank order. Custom lists require a host with SDK v0.36 support.
 - Sends live playback start and pause events. Terminal events pause playback on Trakt; only Silo's authoritative completion flag adds history, using the same remote-history reconciliation as watched exports. Retries preserve the original occurrence time and remove only the matching completed title's resume entry. Concurrent writes for one connection are serialized.
 
 ### How the plugin reads Trakt
@@ -23,6 +24,14 @@ The plugin builds against `silo-plugin-sdk` v0.35.0 and needs a Silo server whos
 Every sync reads the full Trakt lists; Trakt has no change feed the plugin could resume from. Trakt pages its lists, and a list that changes while it is read can shift a row between pages. A list longer than one page is therefore read twice, and the read only counts when both passes match. A list that changes during a sync is read again up to three times; if it keeps changing, or it changes after the plugin has already returned part of it to Silo, that sync stops and the next one starts over.
 
 The plugin keeps to Trakt's rate limits for each connection: one write per second, and paged reads paced to stay under 500 per five minutes. When Trakt asks it to wait ten seconds or less, the plugin waits and retries; a longer wait, or no stated wait (five minutes), pauses that profile's sync until then.
+
+### Custom lists
+
+Select a discovered list in Silo or enter its Trakt personal-list URL. Discovery returns stable numeric URLs, and saved private lists are resolved with the profile's credentials on every new import. Readable `/users/{owner}/lists/{list}` links work too. List limits count usable movies and shows across all pages; zero means unlimited. Unsupported types are skipped without ending pagination.
+
+Continuation tokens expire after 15 minutes and are bound to the connection, URL, and item limit. They survive a plugin restart; credential rotation or changes to the list require a fresh import. A missing or inaccessible list reports a permission error, so a failed read cannot silently replace it with an empty list. Converted personal lists are marked dynamic; standalone smart-list URLs are not supported.
+
+Trakt has no durable write idempotency key. Remote-history reconciliation handles retries once a committed play is visible, but independent writers or separate plugin processes can still race. Live staging verification of repeated pauses and zero/high-progress stops remains required; the automated suite uses a local API fixture.
 
 ## Setup
 
@@ -47,7 +56,7 @@ The first sync reads each account in full, as every Trakt sync does. Silo record
 
 ## Development
 
-The plugin builds against `silo-plugin-sdk` v0.35.0.
+The plugin builds against `silo-plugin-sdk` v0.36.0.
 
 ```bash
 make test

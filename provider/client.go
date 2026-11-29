@@ -193,9 +193,13 @@ func responseFault(method, path string, sentToken bool, result httpResult) *plug
 	}
 	detail += ")"
 	switch {
+	case result.status == http.StatusUnauthorized && strings.EqualFold(result.header.Get("X-Private-User"), "true"):
+		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED, "The Trakt account cannot read this private user or list")
 	case code == "invalid_grant", result.status == http.StatusUnauthorized && sentToken:
 		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_INVALID_CREDENTIAL,
 			"Trakt no longer accepts this connection's sign-in; reconnect Trakt"+detail)
+	case (result.status == http.StatusNotFound || result.status == http.StatusForbidden) && (strings.HasPrefix(path, "/lists/") || strings.Contains(path, "/lists/")):
+		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED, "The Trakt account cannot read this list, or the list no longer exists")
 	case result.status == http.StatusUnauthorized, result.status == http.StatusForbidden:
 		return newFault(pluginv1.WatchSyncFaultCode_WATCH_SYNC_FAULT_CODE_PERMISSION_DENIED,
 			"Trakt rejected the server's app credentials; an administrator should check the Trakt client ID and secret in the plugin settings"+detail)

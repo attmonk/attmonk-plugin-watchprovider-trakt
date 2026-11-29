@@ -28,7 +28,7 @@ const (
 )
 
 // Server implements the watch-sync provider for Trakt. It keeps no state
-// between RPCs except the in-memory request pacing, keyed by token digest.
+// between RPCs except request pacing and mutation gates, keyed by token digest.
 type Server struct {
 	pluginv1.UnimplementedWatchSyncProviderServer
 	http      *http.Client
@@ -52,7 +52,7 @@ func NewServer(httpClient *http.Client, version string) *Server {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: defaultRequestTimeout}
 	}
-	return &Server{
+	server := &Server{
 		http:      httpClient,
 		baseURL:   defaultBaseURL,
 		userAgent: userAgent(version),
@@ -63,6 +63,7 @@ func NewServer(httpClient *http.Client, version string) *Server {
 		responseBytes: 2 << 20,
 		now:           time.Now,
 	}
+	return server
 }
 
 // DeviceAuthorization returns the device-code service that shares this

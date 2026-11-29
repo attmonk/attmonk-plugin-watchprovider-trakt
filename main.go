@@ -17,5 +17,5 @@ func main() {
 	server := provider.NewServer(nil, version)
 	runtime.ServeManifestWithOptions(manifestJSON, version, runtime.CapabilityServers{
 		WatchSyncProvider: server,
-	}, runtime.WithWatchSyncDeviceAuthorization(server.DeviceAuthorization()))
+	}, runtime.WithWatchSyncDeviceAuthorization(server.DeviceAuthorization()), runtime.WithWatchSyncCustomLists(server.CustomLists()))
 }

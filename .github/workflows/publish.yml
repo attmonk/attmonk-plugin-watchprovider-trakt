@@ -141,4 +141,5 @@ jobs:
       plugin-id: silo.attmonk.trakt
       display-name: Trakt
       asset-prefix: trakt-{version}-
+      sync-manifest: true
     secrets: inherit
