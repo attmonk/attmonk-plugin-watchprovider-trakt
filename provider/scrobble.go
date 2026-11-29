@@ -11,9 +11,8 @@ import (
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
 )
 
-// applyScrobble preserves live progress while letting only the host decide
-// completion. Terminal events pause Trakt; completed plays use the same
-// convergent history path as MARK_WATCHED, never Trakt's percentage threshold.
+// Only the host's completion flag may create history; Trakt's stop endpoint
+// would decide completion from its own progress threshold.
 func (s *Server) applyScrobble(ctx context.Context, client *apiClient, stopAt time.Time, operation pluginv1.WatchSyncOperation, group eventGroup) *pluginv1.WatchSyncFault {
 	index := group.pending[0]
 	event := group.events[index]
@@ -74,8 +73,6 @@ func (s *Server) applyScrobble(ctx context.Context, client *apiClient, stopAt ti
 	return nil
 }
 
-// scrobblePayload names an episode by its own ids, or by its show's ids and
-// its season and episode numbers when it has none.
 func scrobblePayload(event *pluginv1.WatchSyncEvent, now time.Time) map[string]any {
 	progress := 0.0
 	if event.GetDurationSeconds() > 0 {
@@ -100,8 +97,7 @@ func scrobblePayload(event *pluginv1.WatchSyncEvent, now time.Time) map[string]a
 	return payload
 }
 
-// Delete only this title's matching resume record. A failed cleanup is retried
-// through history reconciliation, so it cannot increment an already saved play.
+// Cleanup failures replay history reconciliation before retrying the delete.
 func clearCompletedPlayback(ctx context.Context, client *apiClient, event *pluginv1.WatchSyncEvent, now time.Time) *pluginv1.WatchSyncFault {
 	var playback []traktPlayback
 	if _, _, fault := client.do(ctx, http.MethodGet, "/sync/playback", nil, nil, &playback); fault != nil {

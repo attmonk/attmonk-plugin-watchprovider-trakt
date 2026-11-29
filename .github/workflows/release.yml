@@ -1,11 +1,6 @@
 name: Release
 
-# Runs on every push to main and from Actions tab -> Release -> Run workflow, as
-# attmonk-ci GitHub App. Conventional Commits since the last tag pick the
-# version: feat is minor, fix/perf/revert patch, other types release nothing.
-# The release bumps manifest.json, verifies, commits, tags and pushes; the tag
-# build then publishes the release and updates the catalog. See RELEASING.md in
-# attmonk/silo-plugins.
+# Versioning and publication: attmonk/silo-plugins/RELEASING.md.
 
 on:
   push:

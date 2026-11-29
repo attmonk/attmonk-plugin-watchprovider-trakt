@@ -396,9 +396,10 @@ func TestScrobbleMapsTraktAnswers(t *testing.T) {
 func TestTerminalScrobbleHonorsCompletionAndConvergesAfterLostHistoryResponse(t *testing.T) {
 	for _, scenario := range []struct {
 		completed bool
+		position  float64
 		failure   string
-	}{{false, "none"}, {true, "history"}, {true, "cleanup"}} {
-		t.Run(fmt.Sprint(scenario.completed)+"/"+scenario.failure, func(t *testing.T) {
+	}{{false, 95, "none"}, {false, 0, "none"}, {false, 100, "none"}, {true, 0, "none"}, {true, 100, "none"}, {true, 60, "history"}, {true, 60, "cleanup"}} {
+		t.Run(fmt.Sprintf("completed=%t/progress=%g/%s", scenario.completed, scenario.position, scenario.failure), func(t *testing.T) {
 			completed := scenario.completed
 			history := &fakeHistory{t: t}
 			posts, pauses, deletes := 0, 0, 0
@@ -452,24 +453,26 @@ func TestTerminalScrobbleHonorsCompletionAndConvergesAfterLostHistoryResponse(t 
 			event := watchedMovie("play-1", "603", at)
 			event.Operation = pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_STOP
 			event.Completed = completed
-			event.PositionSeconds = 95
+			event.PositionSeconds = scenario.position
 			event.DurationSeconds = 100
-			if completed {
-				event.PositionSeconds = 60
-			}
 			first := statuses(t, applyEvents(t, server, event), event)[event.EventId]
 			if !completed {
-				if first != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED || posts != 0 || deletes != 0 || pauses != 1 || progress != 95 {
+				second := statuses(t, applyEvents(t, server, event), event)[event.EventId]
+				if first != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED || second != first || posts != 0 || deletes != 0 || pauses != 2 || progress != scenario.position {
 					t.Fatalf("incomplete stop: %v, posts=%d, pauses=%d, deletes=%d, progress=%g", first, posts, pauses, deletes, progress)
 				}
 				return
 			}
-			if first != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_RETRY {
+			wantFirst := pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_RETRY
+			if scenario.failure == "none" {
+				wantFirst = pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED
+			}
+			if first != wantFirst {
 				t.Fatalf("lost history response: %v", first)
 			}
 			second := statuses(t, applyEvents(t, server, event), event)[event.EventId]
 			wantDeletes := 1
-			if scenario.failure == "cleanup" {
+			if scenario.failure != "history" {
 				wantDeletes = 2
 			}
 			if second != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE || posts != 1 || len(history.plays) != 1 || deletes != wantDeletes {
