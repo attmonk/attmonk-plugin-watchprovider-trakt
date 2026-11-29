@@ -16,7 +16,7 @@ The plugin builds against `silo-plugin-sdk` v0.35.0 and needs a Silo server whos
 - Exports unwatched titles. Trakt removes history by title, so this clears every play of the title.
 - Adds and removes favorites and watchlist entries, and sets and clears movie and show ratings. Trakt uses the same 1–10 rating scale as the plugin contract.
 - Syncs dropped shows both ways. Dropping a show on Trakt hides it from Up Next, progress, and the calendar without touching its history, and Trakt undrops a show on its own when it is watched again. The plugin imports Trakt's dropped shows as a complete list, and drops and undrops shows on Trakt in batches. Dropping a show that is already dropped, or undropping one that is not, succeeds without a change. Trakt's dropped list leaves out drops that apps make, Silo's included, so Silo keeps a drop it sent rather than reading the omission as an undrop.
-- Sends live playback start, pause, and stop events. Trakt records a play when a stop arrives at 80% progress or later.
+- Sends live playback start and pause events. Terminal events pause playback on Trakt; only Silo's authoritative completion flag adds history, using the same remote-history reconciliation as watched exports. Retries preserve the original occurrence time and remove only the matching completed title's resume entry. Concurrent writes for one connection are serialized.
 
 ### How the plugin reads Trakt
 

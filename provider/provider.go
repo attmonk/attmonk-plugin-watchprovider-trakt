@@ -36,8 +36,9 @@ type Server struct {
 	userAgent string
 	// writes paces authenticated writes per access token; pages paces paged
 	// reads per access token.
-	writes *credentialLimiter
-	pages  *credentialLimiter
+	writes    *credentialLimiter
+	pages     *credentialLimiter
+	mutations mutationGates
 	// responseBytes bounds the encoded items of one ListRemoteState response.
 	responseBytes int
 	// sleep and now are replaced by tests.
@@ -249,6 +250,12 @@ func (s *Server) ApplyEvents(ctx context.Context, req *pluginv1.WatchSyncApplyEv
 	}
 	ctx, cancel, stopAt := s.window(ctx)
 	defer cancel()
+	release, err := s.mutations.acquire(ctx, client.token)
+	if err != nil {
+		return &pluginv1.WatchSyncApplyEventsResponse{Fault: deadlineFault()}, nil
+	}
+	defer release()
+
 	events := req.GetEvents()
 	results := make([]*pluginv1.WatchSyncApplyResult, len(events))
 	for start := 0; start < len(events); {
@@ -343,7 +350,7 @@ func (s *Server) applyGroup(ctx context.Context, client *apiClient, stopAt time.
 	case pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_START,
 		pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_PAUSE,
 		pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_STOP:
-		return s.applyScrobble(ctx, client, operation, group)
+		return s.applyScrobble(ctx, client, stopAt, operation, group)
 	default:
 		group.rejectAll("Trakt does not support this watch operation")
 		return nil

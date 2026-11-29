@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
@@ -582,3 +583,54 @@ func TestHistoryEpisodeWithRealIDsKeepsEpisodeIDs(t *testing.T) {
 		t.Fatalf("remove payload = %s", remove)
 	}
 }
+
+// Drive overlapping RPCs through the real reconciler with a Trakt history that
+// accepts duplicates. Holding the first read exposes a read-before-write race.
+func TestConcurrentWatchedRPCsConverge(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		history := &fakeHistory{t: t}
+		started, release := make(chan struct{}), make(chan struct{})
+		reads := 0
+		client := &http.Client{Transport: traktRoundTrip(func(r *http.Request) (*http.Response, error) {
+			recorder := httptest.NewRecorder()
+			history.ServeHTTP(recorder, r)
+			if r.Method == http.MethodGet {
+				reads++
+				if reads == 1 {
+					close(started)
+					<-release
+				}
+			}
+			return recorder.Result(), nil
+		})}
+		server := NewServer(client, "")
+		server.writes = newCredentialLimiter(time.Nanosecond, 100)
+		event := watchedMovie("play", "603", time.Date(2026, 5, 4, 12, 0, 0, 0, time.UTC))
+		done := make(chan *pluginv1.WatchSyncApplyEventsResponse, 2)
+		invoke := func() {
+			response, _ := server.ApplyEvents(t.Context(), &pluginv1.WatchSyncApplyEventsRequest{Context: authContext(testAccessToken), Events: []*pluginv1.WatchSyncEvent{event}})
+			done <- response
+		}
+		go invoke()
+		<-started
+		go invoke()
+		synctest.Wait()
+		if reads != 1 {
+			t.Errorf("overlapping request read history before the first mutation committed")
+		}
+		close(release)
+		for range 2 {
+			response := <-done
+			if response.GetFault() != nil {
+				t.Fatal(response.GetFault())
+			}
+		}
+		if len(history.plays) != 1 || len(history.posts) != 1 {
+			t.Fatalf("concurrent writes created %d plays in %d posts", len(history.plays), len(history.posts))
+		}
+	})
+}
+
+type traktRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f traktRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

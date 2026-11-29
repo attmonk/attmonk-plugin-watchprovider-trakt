@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -364,8 +365,8 @@ func TestScrobbleMapsTraktAnswers(t *testing.T) {
 		want   pluginv1.WatchSyncApplyStatus
 	}{
 		{"recorded", http.StatusCreated, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED},
-		// Trakt refuses to scrobble the same item twice in a row.
-		{"already scrobbled", http.StatusConflict, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE},
+		// An undocumented conflict must remain retryable, not acknowledge a stop.
+		{"conflicting playback", http.StatusConflict, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_RETRY},
 		{"unknown item", http.StatusNotFound, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_REJECTED},
 		{"outage", http.StatusServiceUnavailable, pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_RETRY},
 	} {
@@ -380,13 +381,87 @@ func TestScrobbleMapsTraktAnswers(t *testing.T) {
 			defer upstream.Close()
 			server, _ := newTestServer(t, upstream)
 
-			event := movieEvent("scrobble:stop:session-1", pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_STOP, map[string]string{"imdb": "tt1"})
+			event := movieEvent("scrobble:start:session-1", pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_START, map[string]string{"imdb": "tt1"})
 			event.PositionSeconds, event.DurationSeconds, event.Completed = 5400, 6000, true
 			if got := statuses(t, applyEvents(t, server, event), event); got[event.GetEventId()] != tc.want {
 				t.Fatalf("status = %v, want %v", got[event.GetEventId()], tc.want)
 			}
-			if !reflect.DeepEqual(paths, []string{"/scrobble/stop"}) {
+			if !reflect.DeepEqual(paths, []string{"/scrobble/start"}) {
 				t.Fatalf("paths = %v", paths)
+			}
+		})
+	}
+}
+
+func TestTerminalScrobbleHonorsCompletionAndConvergesAfterLostHistoryResponse(t *testing.T) {
+	for _, completed := range []bool{false, true} {
+		t.Run(fmt.Sprint(completed), func(t *testing.T) {
+			history := &fakeHistory{t: t}
+			posts, pauses, deletes := 0, 0, 0
+			var progress float64
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/scrobble/stop":
+					t.Error("terminal scrobble delegated completion to Trakt")
+					w.WriteHeader(500)
+				case "/scrobble/pause":
+					pauses++
+					var payload struct {
+						Progress float64 `json:"progress"`
+					}
+					decodeBody(t, r, &payload)
+					progress = payload.Progress
+					w.WriteHeader(201)
+					fmt.Fprint(w, `{}`)
+				case "/sync/playback":
+					fmt.Fprintf(w, `[{"id":42,"type":"movie","progress":%g,"movie":{"ids":{"tmdb":603}}},{"id":43,"type":"movie","progress":%g,"movie":{"ids":{"tmdb":999}}}]`, progress, progress)
+				case "/sync/playback/42":
+					deletes++
+					w.WriteHeader(204)
+				default:
+					if r.Method == http.MethodPost && r.URL.Path == historyPath {
+						posts++
+						if posts == 1 {
+							recorder := httptest.NewRecorder()
+							history.ServeHTTP(recorder, r)
+							w.WriteHeader(503) // The play was committed before this failed response.
+							return
+						}
+					}
+					history.ServeHTTP(w, r)
+				}
+			}))
+			defer upstream.Close()
+			server, _ := newTestServer(t, upstream)
+			server.writes = newCredentialLimiter(time.Nanosecond, 100)
+			at := time.Date(2026, 5, 4, 12, 0, 40, 0, time.UTC)
+			event := watchedMovie("play-1", "603", at)
+			event.Operation = pluginv1.WatchSyncOperation_WATCH_SYNC_OPERATION_SCROBBLE_STOP
+			event.Completed = completed
+			event.PositionSeconds = 95
+			event.DurationSeconds = 100
+			if completed {
+				event.PositionSeconds = 60
+			}
+			first := statuses(t, applyEvents(t, server, event), event)[event.EventId]
+			if !completed {
+				if first != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_APPLIED || posts != 0 || deletes != 0 || pauses != 1 || progress != 95 {
+					t.Fatalf("incomplete stop: %v, posts=%d, pauses=%d, deletes=%d, progress=%g", first, posts, pauses, deletes, progress)
+				}
+				return
+			}
+			if first != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_RETRY {
+				t.Fatalf("lost history response: %v", first)
+			}
+			second := statuses(t, applyEvents(t, server, event), event)[event.EventId]
+			if second != pluginv1.WatchSyncApplyStatus_WATCH_SYNC_APPLY_STATUS_NO_CHANGE || posts != 1 || len(history.plays) != 1 || deletes != 1 {
+				t.Fatalf("retry: %v posts=%d plays=%d deletes=%d", second, posts, len(history.plays), deletes)
+			}
+			watched := watchedMovie("history:play-1", "603", at)
+			watched.WatchHistoryId = event.WatchHistoryId
+			statuses(t, applyEvents(t, server, watched, event), watched, event)
+			if posts != 1 || len(history.plays) != 1 {
+				t.Fatal("watched export plus delayed stop duplicated the play")
 			}
 		})
 	}

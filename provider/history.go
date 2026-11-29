@@ -77,7 +77,10 @@ func (s *Server) applyWatched(ctx context.Context, client *apiClient, stopAt tim
 	first := make(map[string]int, len(group.pending))
 	repeats := make(map[int]int)
 	for _, index := range group.pending {
-		eventID := group.events[index].GetEventId()
+		eventID := "event:" + group.events[index].GetEventId()
+		if historyID := group.events[index].GetWatchHistoryId(); historyID != "" {
+			eventID = "history:" + historyID
+		}
 		if earlier, ok := first[eventID]; ok {
 			repeats[index] = earlier
 			continue
@@ -96,7 +99,7 @@ func (s *Server) applyWatched(ctx context.Context, client *apiClient, stopAt tim
 	}
 	for index, earlier := range repeats {
 		result := group.out[earlier]
-		group.out[index] = &pluginv1.WatchSyncApplyResult{EventId: result.GetEventId(), Status: result.GetStatus(), Fault: result.GetFault()}
+		group.out[index] = &pluginv1.WatchSyncApplyResult{EventId: group.events[index].GetEventId(), Status: result.GetStatus(), Fault: result.GetFault()}
 	}
 	return nil
 }

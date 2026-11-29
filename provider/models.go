@@ -51,6 +51,7 @@ type traktWatchedShow struct {
 }
 
 type traktPlayback struct {
+	ID       int64        `json:"id"`
 	Type     string       `json:"type"`
 	Progress float64      `json:"progress"`
 	PausedAt time.Time    `json:"paused_at"`
