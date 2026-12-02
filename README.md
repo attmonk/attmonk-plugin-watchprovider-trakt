@@ -3,7 +3,7 @@
 Connect each Silo profile to its Trakt account. This ATTMonk fork maintains the
 [archived Silo plugin](https://github.com/Silo-Server/silo-plugin-watchprovider-trakt)
 under the stable ID `silo.attmonk.trakt`; upstream's retired ID is refused by Silo.
-Builds use SDK v0.37.0. Core sync needs host SDK v0.21+; custom lists need v0.36+.
+Builds use SDK v0.38.0. Core sync needs host SDK v0.21+; custom lists need v0.36+.
 
 ## Setup and disconnect
 
